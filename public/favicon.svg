@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="96" fill="#0b5cad"/>
+  <rect x="18" y="18" width="476" height="476" rx="82" fill="none" stroke="#f6c400" stroke-width="10"/>
+  <g transform="translate(96 66) scale(4)" fill="#f6c400">
+    <path d="M35 4 h10 l3 6 -3 6 v14 h14 l6 -3 6 3 v10 l-6 3 -6 -3 H45 v42 l3 6 -3 6 H35 l-3 -6 3 -6 V40 H21 l-6 3 -6 -3 V30 l6 -3 6 3 h14 V16 l-3 -6 z"/>
+    <rect x="14.5" y="43" width="1.6" height="8"/>
+    <rect x="63.9" y="43" width="1.6" height="8"/>
+    <text x="15.3" y="64" text-anchor="middle" font-size="14" font-family="Georgia, serif" font-weight="700">Α</text>
+    <text x="64.7" y="64" text-anchor="middle" font-size="14" font-family="Georgia, serif" font-weight="700">Ω</text>
+  </g>
+</svg>
