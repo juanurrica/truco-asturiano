@@ -6,6 +6,10 @@ import { Avatar, Insignias, NombreJugador, Tabs, Vacio } from '../components/ui.
 import { SelectorPeriodo } from './Tablas.jsx';
 import { fechaLinda, MODALIDADES, nombreCorto } from '../lib/util.js';
 import { VideoFestejo } from '../components/Festejo.jsx';
+import { ContadorHuevos } from '../components/Huevos.jsx';
+import { ModalCompartir } from '../components/Compartir.jsx';
+import { netoApuestas, batacazos, fmtX } from '../lib/timba.js';
+import { getReglas } from '../lib/reglas.js';
 
 function ListaRelacion({ filas, partidas, tipo }) {
   const [orden, setOrden] = useState('pj');
@@ -67,12 +71,36 @@ function Destacado({ icono, titulo, r, detalle }) {
   );
 }
 
+// Destacado con varios jugadores (ej: "Papá de" puede ser de muchos a la vez).
+function DestacadoVarios({ icono, titulo, lista, detalle, vacio }) {
+  return (
+    <div className="destacado destacado-varios">
+      <span className="dest-icono">{icono}</span>
+      <small>{titulo}</small>
+      {lista.length ? (
+        <div className="dest-lista">
+          {lista.map((r) => (
+            <span key={r.id} className="dest-item">
+              <NombreJugador id={r.id} avatar size={26} />
+              <small className="muted">{detalle(r)}</small>
+            </span>
+          ))}
+        </div>
+      ) : (
+        <span className="muted chico">{vacio}</span>
+      )}
+    </div>
+  );
+}
+
 export default function Perfil() {
   const { id } = useParams();
   const { jugadorPorId, jugadores, partidas, cerradas, torneos, yo } = useDatos();
   const j = jugadorPorId[id];
   const [anio, setAnio] = useState('');
   const [tab, setTab] = useState('companeros');
+  const [compartir, setCompartir] = useState(null);
+  const { saldo = {}, movimientos = [], apuestas = [], prestamosActivos = [], faltaMigracion } = useDatos();
 
   const ps = useMemo(() => terminadas(partidas, { anio: anio || null }), [partidas, anio]);
   const todas = useMemo(() => terminadas(partidas), [partidas]);
@@ -122,6 +150,27 @@ export default function Perfil() {
         </section>
       )}
 
+      {!faltaMigracion && (
+        <div className="fila-chips">
+          <Link to="/tablas?ver=timba" className="tarjeta mini">
+            🎰 Reputación: <b>{saldo[id] ?? getReglas().reputacion_inicial}</b>
+            {(() => {
+              const n = netoApuestas(movimientos, (m) => m.jugador_id === id)[id] || 0;
+              const mejor = batacazos(apuestas.filter((a) => a.jugador_id === id), movimientos)[0];
+              return (
+                <small className="muted">
+                  {' '}
+                  · {n > 0 ? '+' : ''}
+                  {n} apostando{mejor ? ` · mejor batacazo ${fmtX(mejor.x)}` : ''}
+                  {prestamosActivos.some((p) => p.deudor_id === id && !p.prestamista_id) ? ' · 🦈 le debe a Arieta' : ''}
+                </small>
+              );
+            })()}
+          </Link>
+          <ContadorHuevos jugadorId={id} />
+        </div>
+      )}
+
       <SelectorPeriodo valor={anio} onCambio={setAnio} partidas={todas} />
 
       <div className="stats-grid">
@@ -162,8 +211,14 @@ export default function Perfil() {
       <div className="destacados">
         <Destacado icono="🤝" titulo="Mejor compañero" r={dest.mejorCompanero} detalle={(r) => `${r.pct}% en ${r.pj}`} />
         <Destacado icono="🙈" titulo="Peor compañero" r={dest.peorCompanero} detalle={(r) => `${r.pct}% en ${r.pj}`} />
-        <Destacado icono="🛒" titulo="Su cliente" r={dest.cliente} detalle={(r) => `le ganó ${r.pg}`} />
         <Destacado icono="🪓" titulo="Su verdugo" r={dest.verdugo} detalle={(r) => `le ganó ${r.pp}`} />
+        <DestacadoVarios
+          icono="👨‍👦"
+          titulo="Papá de"
+          lista={dest.papaDe}
+          detalle={(r) => `${r.pg}-${r.pp}`}
+          vacio="Todavía no es papá de nadie"
+        />
       </div>
 
       <div className="tabs-scroll">
@@ -185,8 +240,20 @@ export default function Perfil() {
       {tab === 'pica' && (
         <>
           <div className="destacados">
-            <Destacado icono="👶" titulo="Su hijo en el pica-pica" r={pica.hijo} detalle={(r) => `le ganó ${r.ganadas} cruces`} />
-            <Destacado icono="👴" titulo="Su padre en el pica-pica" r={pica.padre} detalle={(r) => `le ganó ${r.perdidas} cruces`} />
+            <DestacadoVarios
+              icono="👨‍👦"
+              titulo="Papá de (pica-pica)"
+              lista={pica.papaDe}
+              detalle={(r) => `${r.ganadas}-${r.perdidas} en cruces`}
+              vacio="Todavía no es papá de nadie"
+            />
+            <DestacadoVarios
+              icono="👶"
+              titulo="Hijo de (pica-pica)"
+              lista={pica.hijoDe}
+              detalle={(r) => `${r.perdidas}-${r.ganadas} en cruces`}
+              vacio="No es hijo de nadie"
+            />
           </div>
           {pica.lista.length ? (
             pica.lista
@@ -209,7 +276,12 @@ export default function Perfil() {
       {tab === 'logros' && (
         <div className="grilla-logros">
           {logros.map((l) => (
-            <div key={l.id} className={`logro ${l.obtenido ? 'ok' : ''}`} title={l.desc}>
+            <div
+              key={l.id}
+              className={`logro ${l.obtenido ? 'ok' : ''}`}
+              title={l.desc}
+              onClick={() => l.obtenido && setCompartir({ icono: l.icono, titulo: l.nombre, ids: [id], texto: l.desc, pie: 'Logro desbloqueado', nombre: `logro-${l.id}` })}
+            >
               <span className="logro-icono">{l.icono}</span>
               <b>{l.nombre}</b>
               <small>{l.desc}</small>
@@ -237,6 +309,7 @@ export default function Perfil() {
         ))}
         {!ultimas.length && <Vacio>Sin partidas todavía.</Vacio>}
       </section>
+      {compartir && <ModalCompartir {...compartir} onCerrar={() => setCompartir(null)} />}
     </div>
   );
 }

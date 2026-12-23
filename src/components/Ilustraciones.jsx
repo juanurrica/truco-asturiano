@@ -1,3 +1,5 @@
+import { toque } from '../lib/huevos.js';
+
 // Ilustraciones planas (estilo vector, sin contornos) para la app.
 
 // Un fósforo: palito de madera con cabeza roja.
@@ -78,7 +80,7 @@ export function MesaIlustrada() {
         <Fosforo x1={0} y1={0} x2={30} y2={-6} />
         <Fosforo x1={4} y1={10} x2={34} y2={6} />
       </g>
-      <g transform="translate(96 66)">
+      <g transform="translate(96 66)" className="vaso-sidra" onClick={() => toque('sidra')}>
         <ellipse cx="0" cy="22" rx="12" ry="4" fill="#0C2621" opacity=".3" />
         <path d="M-9 -18 h18 l-3 38 h-12z" fill="#CFE8D4" opacity=".55" />
         <path d="M-8 -6 h16 l-2.4 26 h-11.2z" fill="#F2C14E" />

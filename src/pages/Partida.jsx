@@ -11,7 +11,7 @@ import Resumen from '../components/Resumen.jsx';
 // la vista en vivo (solo lectura) o el resumen final.
 export default function Partida() {
   const { id } = useParams();
-  const { partidas, yo, esAdmin } = useDatos();
+  const { partidas, yo } = useDatos();
   const [partida, setPartida] = useState(() => partidas.find((p) => p.id === id) || null);
   const [remotos, setRemotos] = useState([]);
   // Eventos anotados desde este celular: quedan acá aunque ya se hayan subido,
@@ -60,7 +60,8 @@ export default function Partida() {
 
   if (!partida) return <div className="pagina">{cargado ? <p>No encontramos esta partida.</p> : <p className="muted">Cargando…</p>}</div>;
 
-  const puedoAnotar = partida.anotador_id === yo?.id || esAdmin;
+  // Anota uno solo a la vez: el que tiene el anotador. Cualquiera lo puede tomar.
+  const puedoAnotar = partida.anotador_id === yo?.id;
   const agregarLocal = (ev) => setLocales((prev) => [...prev, ev]);
 
   if (partida.estado === 'en_juego')

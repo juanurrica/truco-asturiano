@@ -56,7 +56,19 @@ export async function sincronizar() {
       if (!error) {
         const enviados = new Set(evs.map((e) => e.id));
         guardar(CLAVE_EVENTOS, leer(CLAVE_EVENTOS).filter((e) => !enviados.has(e.id)));
-      } else console.warn('No se pudieron subir eventos', error);
+      } else {
+        // Si otro tomó el anotador, la base rechaza lo que anotamos después: lo descartamos.
+        const descartar = new Set();
+        for (const ev of evs) {
+          const r = await supabase.from('eventos').upsert([ev], { onConflict: 'id', ignoreDuplicates: true });
+          if (!r.error) descartar.add(ev.id);
+          else if (r.error.code === '42501' || /row-level security/i.test(r.error.message || '')) {
+            console.warn('Evento rechazado (ya no sos el anotador):', ev.tipo);
+            descartar.add(ev.id);
+          }
+        }
+        if (descartar.size) guardar(CLAVE_EVENTOS, leer(CLAVE_EVENTOS).filter((e) => !descartar.has(e.id)));
+      }
     }
     const ps = leer(CLAVE_PARTIDAS);
     for (const c of ps) {

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { supabase, subirFoto } from '../lib/supabase.js';
 import { useDatos } from '../lib/store.jsx';
@@ -6,6 +6,7 @@ import { Cruz, Equipo, Escudo, Modal } from '../components/ui.jsx';
 import { avanzarEnLista, campeonEliminacion, clasificadosAEliminatoria, generarEliminacion, nombreRonda, tablaGrupo } from '../lib/torneos.js';
 import { compartirImagen, MODALIDADES } from '../lib/util.js';
 import { FORMATOS } from './Torneos.jsx';
+import { ApuestasTorneo } from '../components/ApuestasTorneo.jsx';
 
 export default function Torneo() {
   const { id } = useParams();
@@ -18,6 +19,16 @@ export default function Torneo() {
   const [manual, setManual] = useState(null);
   const [subiendo, setSubiendo] = useState(false);
   const ref = useRef(null);
+  // Pagar las apuestas al subcampeón si quedaron sin pagar (paga una sola vez)
+  const { apuestas = [], resultadosApuestas = [] } = useDatos();
+  const hayApuestas = apuestas.some((a) => a.torneo_id === id);
+  const pagadas = resultadosApuestas.some((a) => a.torneo_id === id && a.liquidada);
+  useEffect(() => {
+    if (t?.estado === 'terminado' && t.subcampeon_equipo_id && hayApuestas && !pagadas) {
+      supabase.rpc('liquidar_torneo', { p_torneo: id }).then(() => recargar());
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, t?.estado, t?.subcampeon_equipo_id, hayApuestas, pagadas]);
 
   if (!t) return <div className="pagina">Torneo no encontrado.</div>;
 
@@ -47,6 +58,7 @@ export default function Torneo() {
       .from('torneos')
       .update({ estado: 'terminado', campeon_equipo_id: campeonId, subcampeon_equipo_id: sub, campeon_jugadores: eq(campeonId)?.jugadores || [] })
       .eq('id', t.id);
+    if (sub) await supabase.rpc('liquidar_torneo', { p_torneo: t.id });
   };
 
   const generarEliminatoria = async () => {
@@ -62,6 +74,7 @@ export default function Torneo() {
     if (!tabla[0]) return;
     await coronar(tabla[0].id);
     await supabase.from('torneos').update({ subcampeon_equipo_id: tabla[1]?.id || null }).eq('id', t.id);
+    await supabase.rpc('liquidar_torneo', { p_torneo: t.id });
     recargar();
   };
 
@@ -162,6 +175,8 @@ export default function Torneo() {
       <p className="muted">
         {MODALIDADES[t.modalidad]} · {FORMATOS[t.formato]} · a {t.puntos_objetivo}
       </p>
+
+      <ApuestasTorneo torneo={t} equipos={equipos} />
 
       {campeon && (
         <>

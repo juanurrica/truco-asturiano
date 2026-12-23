@@ -2,6 +2,7 @@
 // del "resumen" que cada partida guarda al terminar (somos ~40, los datos son pocos).
 
 import { equiposDesdeAsientos } from './engine.js';
+import { getReglas, tieneMalas, mitad } from './reglas.js';
 
 export const ELO_BASE = 1000;
 const ELO_K = 32;
@@ -81,6 +82,42 @@ export function tablaJugadores(partidas, jugadores) {
     .sort((a, b) => b.elo - a.elo || b.pct - a.pct);
 }
 
+// Tabla "tipo fútbol": todos los jugadores activos, aunque no hayan jugado,
+// con partidos, pica-pica, anchos, MVPs, coronas y la forma (últimas 5).
+export function tablaCompleta(partidas, jugadores, cerradas = []) {
+  const base = Object.fromEntries(tablaJugadores(partidas, jugadores).map((f) => [f.id, f]));
+  const pica = Object.fromEntries(rankingPica(partidas).map((x) => [x.id, x]));
+  const coronas = {};
+  const morcillas = {};
+  for (const r of cerradas) {
+    if (r.rey) coronas[r.rey] = (coronas[r.rey] || 0) + 1;
+    if (r.morcilla) morcillas[r.morcilla] = (morcillas[r.morcilla] || 0) + 1;
+  }
+  const vacia = { pj: 0, pg: 0, pp: 0, pct: 0, puntos: 0, mvps: 0, anchos: 0, faltas: 0, anchosPerdidos: 0, leGanoAlAncho: 0, impacto: 0, elo: ELO_BASE };
+  const ids = new Set([...jugadores.filter((j) => j.activo).map((j) => j.id), ...Object.keys(base)]);
+  return [...ids]
+    .map((id) => {
+      const f = base[id] || { ...vacia, id };
+      const pc = pica[id] || { ganadas: 0, perdidas: 0, jugadas: 0 };
+      const forma = partidas
+        .filter((p) => equipoDe(p, id))
+        .slice(-5)
+        .map((p) => (gano(p, id) ? 'G' : 'P'));
+      return {
+        ...f,
+        id,
+        jugador: jugadores.find((j) => j.id === id),
+        picaG: pc.ganadas,
+        picaP: pc.perdidas,
+        picaJ: pc.jugadas,
+        coronas: coronas[id] || 0,
+        morcillas: morcillas[id] || 0,
+        forma,
+      };
+    })
+    .sort((a, b) => (b.pj > 0) - (a.pj > 0) || b.elo - a.elo || b.pg - a.pg || b.pct - a.pct);
+}
+
 // Parejas (2) o tríos (3): combinaciones que jugaron juntas.
 export function tablaCombinaciones(partidas, tamano) {
   const mod = tamano === 2 ? '2v2' : '3v3';
@@ -125,6 +162,10 @@ export function companerosYRivales(partidas, jugadorId) {
   return { companeros: fin(comp), rivales: fin(riv) };
 }
 
+// "Papá de": rivales a los que le ganó al menos N veces (regla papa_minimo) y más de lo que perdió.
+// Se puede ser papá de muchos a la vez.
+const papaMin = () => getReglas().papa_minimo;
+
 export function destacados({ companeros, rivales }, minimo = 2) {
   const c = companeros.filter((x) => x.pj >= minimo);
   const r = rivales.filter((x) => x.pj >= minimo);
@@ -132,7 +173,7 @@ export function destacados({ companeros, rivales }, minimo = 2) {
   return {
     mejorCompanero: by(c, (a, b) => b.pct - a.pct || b.pj - a.pj),
     peorCompanero: by(c, (a, b) => a.pct - b.pct || b.pj - a.pj),
-    cliente: by(r, (a, b) => b.pg - a.pg || b.pct - a.pct),
+    papaDe: rivales.filter((x) => x.pg >= papaMin() && x.pg > x.pp).sort((a, b) => b.pg - a.pg || b.pct - a.pct),
     verdugo: by(r, (a, b) => b.pp - a.pp || a.pct - b.pct),
   };
 }
@@ -158,8 +199,9 @@ export function cruces(partidas, jugadorId) {
   const lista = Object.values(out);
   return {
     lista,
-    hijo: [...lista].filter((x) => x.ganadas > 0).sort((a, b) => b.ganadas - a.ganadas || b.puntosSacados - a.puntosSacados)[0] || null,
-    padre: [...lista].filter((x) => x.perdidas > 0).sort((a, b) => b.perdidas - a.perdidas || b.puntosRecibidos - a.puntosRecibidos)[0] || null,
+    // Papá de (en pica-pica): a quiénes les gana los cruces. Hijo de: quiénes le ganan a él.
+    papaDe: lista.filter((x) => x.ganadas >= papaMin() && x.ganadas > x.perdidas).sort((a, b) => b.ganadas - a.ganadas || b.puntosSacados - a.puntosSacados),
+    hijoDe: lista.filter((x) => x.perdidas >= papaMin() && x.perdidas > x.ganadas).sort((a, b) => b.perdidas - a.perdidas || b.puntosRecibidos - a.puntosRecibidos),
   };
 }
 
@@ -328,7 +370,7 @@ export function logrosDe(jugadorId, { partidas, cerradas = [], torneos = [] }) {
   if (
     ganadas.some((p) => {
       const eq = equipoDe(p, jugadorId);
-      return p.puntos_objetivo === 30 && p.resumen.puntos[eq === 'A' ? 'B' : 'A'] < 15;
+      return tieneMalas(p.puntos_objetivo) && p.resumen.puntos[eq === 'A' ? 'B' : 'A'] < mitad(p.puntos_objetivo);
     })
   )
     ok.add('en_malas');
@@ -419,7 +461,108 @@ export function wrappedJugador(partidas, jugadorId, anio, cerradas = []) {
     coronas: reyes[jugadorId] || 0,
     morcillas: morcillas[jugadorId] || 0,
     ...d,
-    hijo: pica.hijo,
-    padre: pica.padre,
+    picaPapaDe: pica.papaDe,
+    picaHijoDe: pica.hijoDe,
   };
+}
+
+// ---------- Récords ----------
+
+const fechaDe = (p) => p.finished_at || p.started_at;
+
+function rachasMaximas(partidas) {
+  const actual = {};
+  const max = {};
+  for (const p of partidas) {
+    for (const id of p.asientos || []) {
+      const g = gano(p, id);
+      const a = (actual[id] ||= { G: 0, P: 0, desdeG: null, desdeP: null });
+      if (g) {
+        a.G += 1;
+        a.P = 0;
+      } else {
+        a.P += 1;
+        a.G = 0;
+      }
+      for (const t of ['G', 'P']) {
+        const m = (max[id] ||= { G: { n: 0 }, P: { n: 0 } });
+        if (a[t] > m[t].n) m[t] = { n: a[t], fecha: fechaDe(p), partida_id: p.id };
+      }
+    }
+  }
+  return max;
+}
+
+/**
+ * Récords del grupo (año o histórico). Cada uno: { id, icono, titulo, valor, texto, ids, partida_id, fecha }
+ * En los empates, se queda con el récord el primero que lo logró.
+ */
+export function records(partidas, { resultadosJ = [], batacazosLista = [] } = {}) {
+  const ps = [...partidas].sort((a, b) => new Date(fechaDe(a)) - new Date(fechaDe(b)));
+  const out = [];
+  const mejor = (id, icono, titulo, unidad, candidatos) => {
+    let r = null;
+    for (const c of candidatos) if (c.valor > 0 && (!r || c.valor > r.valor)) r = c;
+    out.push({ id, icono, titulo, ...(r ? { ...r, texto: `${r.valor} ${unidad(r.valor)}` } : { valor: 0, texto: 'Vacante', ids: [] }) });
+  };
+  const pl = (s, p) => (n) => (n === 1 ? s : p);
+
+  mejor('remontada', '🧗', 'Mayor remontada', pl('punto', 'puntos'),
+    ps.map((p) => ({ valor: p.resumen.maxDesventaja?.[p.resumen.ganador] || 0, ids: equipos(p)[p.resumen.ganador], partida_id: p.id, fecha: fechaDe(p) })));
+  mejor('paliza', '🥊', 'La paliza más grande', pl('punto de diferencia', 'puntos de diferencia'),
+    ps.map((p) => {
+      const g = p.resumen.ganador;
+      return { valor: p.resumen.puntos[g] - p.resumen.puntos[g === 'A' ? 'B' : 'A'], ids: equipos(p)[g], partida_id: p.id, fecha: fechaDe(p), extra: `${p.resumen.puntos[g]} a ${p.resumen.puntos[g === 'A' ? 'B' : 'A']}` };
+    }));
+  const rachas = rachasMaximas(ps);
+  mejor('racha_g', '🔥', 'Racha más larga de victorias', pl('partida seguida', 'partidas seguidas'),
+    Object.entries(rachas).map(([id, r]) => ({ valor: r.G.n, ids: [id], partida_id: r.G.partida_id, fecha: r.G.fecha })).sort((a, b) => new Date(a.fecha) - new Date(b.fecha)));
+  mejor('racha_p', '💀', 'Racha más larga de derrotas', pl('partida seguida', 'partidas seguidas'),
+    Object.entries(rachas).map(([id, r]) => ({ valor: r.P.n, ids: [id], partida_id: r.P.partida_id, fecha: r.P.fecha })).sort((a, b) => new Date(a.fecha) - new Date(b.fecha)));
+  const anchosNoche = [];
+  for (const rj of resultadosJ) {
+    const tot = {};
+    for (const p of ps.filter((x) => x.jornada_id === rj.jornada.id))
+      for (const [id, r] of Object.entries(p.resumen.jugadores || {})) tot[id] = (tot[id] || 0) + (r.anchos || 0);
+    for (const [id, n] of Object.entries(tot)) anchosNoche.push({ valor: n, ids: [id], fecha: rj.jornada.fecha });
+  }
+  mejor('anchos_noche', '⚔️', 'Más anchos de espada en una noche', pl('ancho', 'anchos'), anchosNoche);
+  mejor('ganadas_jornada', '🏆', 'Más partidas ganadas en una jornada', pl('partida', 'partidas'),
+    resultadosJ.flatMap((rj) => rj.stats.map((s) => ({ valor: s.pg, ids: [s.id], fecha: rj.jornada.fecha }))));
+  mejor('envido', '🎯', 'El envido más alto', pl('tanto', 'tantos'),
+    ps.flatMap((p) => Object.entries(p.resumen.jugadores || {}).map(([id, r]) => ({ valor: Math.max(0, ...(r.tantos || []).filter((t) => t <= 33)), ids: [id], partida_id: p.id, fecha: fechaDe(p) }))));
+  mejor('larga', '⏳', 'La partida más larga', pl('mano', 'manos'),
+    ps.map((p) => ({ valor: p.resumen.manos || 0, ids: p.asientos, partida_id: p.id, fecha: fechaDe(p) })));
+  const bat = batacazosLista.map((b) => ({ valor: Math.round(b.x * 10) / 10, ids: [b.jugador_id], partida_id: b.partida_id, fecha: b.created_at, extra: `apostó ${b.monto} y cobró ${b.cobro}` }));
+  mejor('batacazo', '🤑', 'El mayor batacazo en apuestas', () => 'veces lo apostado', bat);
+  return out;
+}
+
+// Partidas que batieron un récord en su momento (para avisarlo en el feed).
+export function recordsBatidos(partidas, minimoPartidas = 5) {
+  const ps = [...partidas].sort((a, b) => new Date(fechaDe(a)) - new Date(fechaDe(b)));
+  const mejor = { remontada: 0, paliza: 0, envido: 0, larga: 0 };
+  const out = {};
+  ps.forEach((p, i) => {
+    const g = p.resumen.ganador;
+    const valores = {
+      remontada: p.resumen.maxDesventaja?.[g] || 0,
+      paliza: p.resumen.puntos[g] - p.resumen.puntos[g === 'A' ? 'B' : 'A'],
+      envido: Math.max(0, ...Object.values(p.resumen.jugadores || {}).flatMap((r) => (r.tantos || []).filter((t) => t <= 33))),
+      larga: p.resumen.manos || 0,
+    };
+    const textos = {
+      remontada: (v) => `remontada récord: ${v} puntos abajo`,
+      paliza: (v) => `la paliza más grande: ${v} puntos de diferencia`,
+      envido: (v) => `envido récord: ${v}`,
+      larga: (v) => `la partida más larga: ${v} manos`,
+    };
+    for (const k of Object.keys(mejor)) {
+      if (valores[k] > mejor[k]) {
+        if (i >= minimoPartidas && mejor[k] > 0) (out[p.id] ||= []).push(textos[k](valores[k]));
+        mejor[k] = valores[k];
+      }
+    }
+  });
+  return out;
 }

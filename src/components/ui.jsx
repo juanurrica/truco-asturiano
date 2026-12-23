@@ -43,9 +43,11 @@ export function Avatar({ jugador, size = 36 }) {
 }
 
 export function Insignias({ id }) {
-  const { reyActual, morcillaActual, rachas } = useDatos();
+  const { reyActual, morcillaActual, rachas, prestamosActivos = [] } = useDatos();
+  const conArieta = prestamosActivos.some((p) => p.deudor_id === id && !p.prestamista_id);
   return (
     <>
+      {conArieta && <span title="Le debe a Arieta"> 🦈</span>}
       {reyActual === id && <span title="Rey Pelayo de la última jornada"> 👑</span>}
       {morcillaActual === id && <span title="Se comió toda la morcilla"> 🌭</span>}
       {iconoRacha(rachas[id]) && <span title={`Racha de ${rachas[id].n}`}> {iconoRacha(rachas[id])}</span>}
@@ -82,12 +84,12 @@ export function Equipo({ ids, sep = ' y ' }) {
 // Anotador con fósforos: cuadraditos de 5 (4 lados + diagonal).
 export function Palitos({ puntos, objetivo = 30 }) {
   const grupos = [];
-  for (let i = 0; i < objetivo / 5; i++) grupos.push(Math.max(0, Math.min(5, puntos - i * 5)));
+  for (let i = 0; i < Math.ceil(objetivo / 5); i++) grupos.push(Math.max(0, Math.min(5, puntos - i * 5)));
   return (
     <div className="palitos">
       {grupos.map((n, i) => (
         <div key={i} className="palitos-celda">
-          {objetivo === 30 && i === 3 && <div className="linea-buenas" title="Buenas" />}
+          {objetivo >= 20 && (objetivo / 2) % 5 === 0 && i === objetivo / 10 && <div className="linea-buenas" title="Buenas" />}
           <CuadroFosforos n={n} />
         </div>
       ))}

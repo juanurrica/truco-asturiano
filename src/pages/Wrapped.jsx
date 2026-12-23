@@ -69,24 +69,42 @@ export default function Wrapped() {
                   🤝 Mejor socio: <NombreJugador id={w.mejorCompanero.id} link={false} /> ({w.mejorCompanero.pct}%)
                 </p>
               )}
-              {w.cliente && (
-                <p>
-                  🛒 Su cliente: <NombreJugador id={w.cliente.id} link={false} />
-                </p>
-              )}
               {w.verdugo && (
                 <p>
                   🪓 Su verdugo: <NombreJugador id={w.verdugo.id} link={false} />
                 </p>
               )}
-              {w.hijo && (
+              {w.papaDe?.length > 0 && (
                 <p>
-                  👶 Su hijo en el pica-pica: <NombreJugador id={w.hijo.id} link={false} />
+                  👨‍👦 Papá de:{' '}
+                  {w.papaDe.map((r, i) => (
+                    <span key={r.id}>
+                      {i > 0 && ', '}
+                      <NombreJugador id={r.id} link={false} />
+                    </span>
+                  ))}
                 </p>
               )}
-              {w.padre && (
+              {w.picaPapaDe?.length > 0 && (
                 <p>
-                  👴 Su padre en el pica-pica: <NombreJugador id={w.padre.id} link={false} />
+                  👨‍👦 Papá en el pica-pica de:{' '}
+                  {w.picaPapaDe.map((r, i) => (
+                    <span key={r.id}>
+                      {i > 0 && ', '}
+                      <NombreJugador id={r.id} link={false} />
+                    </span>
+                  ))}
+                </p>
+              )}
+              {w.picaHijoDe?.length > 0 && (
+                <p>
+                  👶 Hijo en el pica-pica de:{' '}
+                  {w.picaHijoDe.map((r, i) => (
+                    <span key={r.id}>
+                      {i > 0 && ', '}
+                      <NombreJugador id={r.id} link={false} />
+                    </span>
+                  ))}
                 </p>
               )}
             </div>

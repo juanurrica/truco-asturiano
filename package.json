@@ -1,7 +1,7 @@
 {
   "name": "truco-asturiano",
-  "version": "1.0.0",
-  "description": "App de truco para el grupo de amigos del Centro Asturiano: anotador, pica-pica, tablas, torneos y más.",
+  "version": "2.0.0",
+  "description": "App de truco para el grupo de amigos del Centro Asturiano: anotador, pica-pica, tablas, torneos y m\u00e1s.",
   "scripts": {
     "dev": "vite",
     "build": "vite build",

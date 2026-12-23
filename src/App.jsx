@@ -18,7 +18,11 @@ import Torneos from './pages/Torneos.jsx';
 import TorneoNuevo from './pages/TorneoNuevo.jsx';
 import Torneo from './pages/Torneo.jsx';
 import Deudas from './pages/Deudas.jsx';
-import Titulos from './pages/Titulos.jsx';
+import { Navigate } from 'react-router-dom';
+import Sorteo from './pages/Sorteo.jsx';
+import Huevos from './pages/Huevos.jsx';
+import { VigiaHuevos } from './components/Huevos.jsx';
+import { navegacion } from './lib/huevos.js';
 import Wrapped from './pages/Wrapped.jsx';
 import Admin from './pages/Admin.jsx';
 import Mas from './pages/Mas.jsx';
@@ -65,6 +69,21 @@ function Estado() {
   );
 }
 
+function VersionNueva() {
+  const [hay, setHay] = useState(false);
+  useEffect(() => {
+    const f = () => setHay(true);
+    window.addEventListener('truco:version-nueva', f);
+    return () => window.removeEventListener('truco:version-nueva', f);
+  }, []);
+  if (!hay) return null;
+  return (
+    <button className="banda-estado version" onClick={() => (window.__trucoActualizar ? window.__trucoActualizar(true) : location.reload())}>
+      ✨ Hay una versión nueva de la app · tocá para actualizar
+    </button>
+  );
+}
+
 function Interior() {
   const { sesion, cargando, error } = useDatos();
   const loc = useLocation();
@@ -83,6 +102,8 @@ function Interior() {
   return (
     <div className="app">
       <Estado />
+      <VersionNueva />
+      <VigiaHuevos />
       {modoDemo && <div className="banda-estado demo">Modo demo: los datos quedan solo en este dispositivo.</div>}
       {error && <div className="banda-estado error">⚠️ {error}</div>}
       <main className={enAnotador ? 'main main-anotador' : 'main'}>
@@ -100,7 +121,9 @@ function Interior() {
           <Route path="/torneos/nuevo" element={<TorneoNuevo />} />
           <Route path="/torneo/:id" element={<Torneo />} />
           <Route path="/deudas" element={<Deudas />} />
-          <Route path="/titulos" element={<Titulos />} />
+          <Route path="/titulos" element={<Navigate to="/tablas" replace />} />
+          <Route path="/sorteo" element={<Sorteo />} />
+          <Route path="/huevos" element={<Huevos />} />
           <Route path="/wrapped/:anio?" element={<Wrapped />} />
           <Route path="/admin" element={<Admin />} />
           <Route path="/mas" element={<Mas />} />
@@ -109,23 +132,23 @@ function Interior() {
       </main>
       {!enAnotador && (
       <nav className="nav-inferior">
-        <NavLink to="/" end>
+        <NavLink to="/" end onClick={() => navegacion('inicio')}>
           {IconoNav.inicio}
           Inicio
         </NavLink>
-        <NavLink to="/tablas">
+        <NavLink to="/tablas" onClick={() => navegacion('tablas')}>
           {IconoNav.tablas}
           Tablas
         </NavLink>
-        <NavLink to="/nueva" className="nav-nueva">
+        <NavLink to="/nueva" className="nav-nueva" onClick={() => navegacion('nueva')}>
           <span className="nav-mas">{IconoNav.nueva}</span>
           Partida
         </NavLink>
-        <NavLink to="/torneos">
+        <NavLink to="/torneos" onClick={() => navegacion('torneos')}>
           {IconoNav.torneos}
           Torneos
         </NavLink>
-        <NavLink to="/mas">
+        <NavLink to="/mas" onClick={() => navegacion('mas')}>
           {IconoNav.mas}
           Más
         </NavLink>

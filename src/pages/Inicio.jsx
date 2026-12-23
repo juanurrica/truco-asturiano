@@ -2,6 +2,8 @@ import { Link } from 'react-router-dom';
 import { useDatos } from '../lib/store.jsx';
 import { Escudo, Equipo, NombreJugador } from '../components/ui.jsx';
 import { MesaIlustrada } from '../components/Ilustraciones.jsx';
+import { toque } from '../lib/huevos.js';
+import { NovedadesHuevos } from '../components/Huevos.jsx';
 import Feed from '../components/Feed.jsx';
 import { equiposDesdeAsientos } from '../lib/engine.js';
 import { fechaLinda, MODALIDADES, nombreCorto } from '../lib/util.js';
@@ -17,7 +19,9 @@ export default function Inicio() {
     <div className="pagina">
       <header className="hero">
         <div className="hero-texto">
-          <Escudo size={40} />
+          <span className="escudo-toque" onClick={() => toque('cruz')}>
+            <Escudo size={40} />
+          </span>
           <div>
             <h1 className="titulo-club">Truco Asturiano</h1>
             <p>Hola, {nombreCorto(yo)}. ¿Se arma una?</p>
@@ -37,6 +41,7 @@ export default function Inicio() {
             return (
               <Link key={p.id} to={`/partida/${p.id}`} className="tarjeta tarjeta-vivo">
                 <span className="chip chip-vivo">En vivo</span> <span className="chip">{MODALIDADES[p.modalidad]}</span>
+                {!p.apuestas_cerradas && p.apuestas_cerradas !== undefined && <span className="chip chip-oro">🎰 apuestas abiertas</span>}
                 <div>
                   <Equipo ids={e.A} /> <span className="muted">vs</span> <Equipo ids={e.B} />
                 </div>
@@ -67,7 +72,7 @@ export default function Inicio() {
       {(t.jugadorDelMes || deudasPend > 0) && (
         <section className="fila-chips">
           {t.jugadorDelMes && (
-            <Link to="/titulos" className="tarjeta mini">
+            <Link to="/tablas" className="tarjeta mini">
               ⭐ Jugador del mes: <NombreJugador id={t.jugadorDelMes.id} link={false} />
             </Link>
           )}
@@ -86,6 +91,7 @@ export default function Inicio() {
             Ver todas
           </Link>
         </div>
+        <NovedadesHuevos />
         <Feed limite={15} />
       </section>
     </div>

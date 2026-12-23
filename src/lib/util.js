@@ -1,10 +1,11 @@
 import { toPng } from 'html-to-image';
+import { getReglas } from './reglas.js';
 
 export const nombreCorto = (j) => (j ? j.apodo || j.nombre || j.username : '¿?');
 
-// Una jornada es "la noche": lo jugado hasta las 6 de la mañana cuenta para el día anterior.
+// Una jornada es "la noche": lo jugado hasta las 6 de la mañana (regla jornada_corte) cuenta para el día anterior.
 export function fechaJornada(d = new Date()) {
-  const x = new Date(d.getTime() - 6 * 3600 * 1000);
+  const x = new Date(d.getTime() - (getReglas().jornada_corte ?? 6) * 3600 * 1000);
   const y = x.getFullYear();
   const m = String(x.getMonth() + 1).padStart(2, '0');
   const dd = String(x.getDate()).padStart(2, '0');

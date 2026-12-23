@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase, modoDemo, activarDemo } from '../lib/supabase.js';
 import { reiniciarDemo } from '../lib/demo.js';
+import { toque } from '../lib/huevos.js';
 import { useDatos } from '../lib/store.jsx';
 import { Avatar, Cruz } from '../components/ui.jsx';
 import { nombreCorto } from '../lib/util.js';
@@ -27,7 +28,8 @@ export default function Mas() {
     ['/jugadores', '👥', 'Jugadores'],
     ['/historial', '📜', 'Historial de partidas'],
     ['/jornadas', '👑', 'Jornadas · Rey Pelayo y Morcilla'],
-    ['/titulos', '⭐', 'Títulos'],
+    ['/huevos', '🥚', 'Easter eggs'],
+    ['/sorteo', '🎲', 'Sorteo de la noche'],
     ['/deudas', '💸', '¿Quién paga?'],
     [`/wrapped/${new Date().getFullYear()}`, '🎁', 'El año en el truco'],
     [`/jugador/${yo?.id}`, '🙋', 'Mis estadísticas'],
@@ -72,6 +74,10 @@ export default function Mas() {
         <Cruz size={28} />
         <p className="muted chico">
           Truco Asturiano · código abierto (MIT)
+          <br />
+          <span className="version" onClick={() => toque('version')}>
+            Versión {__APP_VERSION__}
+          </span>
           <br />
           Hecho por y para los amigos del Centro Asturiano.
         </p>

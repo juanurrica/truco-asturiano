@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase.js';
 import { useDatos } from '../lib/store.jsx';
-import { equiposDesdeAsientos, enBuenas, asientoMano, manoDelCruce, PICA_INICIO, PICA_FIN, eventosActivos } from '../lib/engine.js';
+import { equiposDesdeAsientos, enBuenas, asientoMano, manoDelCruce, eventosActivos } from '../lib/engine.js';
+import { tieneMalas } from '../lib/reglas.js';
+import { PanelApuestas } from './Apuestas.jsx';
 import { nuevoEvento, cerrarPartida } from '../lib/partidas.js';
 import { nombreCorto, sonidoFestejo, vibrar, MODALIDADES } from '../lib/util.js';
 import { Equipo, Modal, NombreJugador, Palitos } from './ui.jsx';
@@ -34,6 +36,26 @@ export default function Anotador({ partida, eventos, estado, soloLectura, onEven
   const [verMesa, setVerMesa] = useState(false);
   const [cambiandoRep, setCambiandoRep] = useState(false);
   const vistos = useRef(new Set(eventos.map((e) => e.id)));
+  const [tomando, setTomando] = useState(false);
+  const [aviso, setAviso] = useState(null);
+  const eraAnotador = useRef(!soloLectura);
+  const R = estado.reglas;
+  const hayPuntos = estado.puntos.A + estado.puntos.B > 0;
+
+  // Si otro toma el anotador, me avisa y paso a mirar.
+  useEffect(() => {
+    if (eraAnotador.current && soloLectura) setAviso(`Ahora anota ${nombreCorto(jugadorPorId[partida.anotador_id])}. Pasaste a mirar.`);
+    eraAnotador.current = !soloLectura;
+  }, [soloLectura, partida.anotador_id, jugadorPorId]);
+
+  const tomarAnotador = async () => {
+    const { error } = await supabase.rpc('tomar_anotador', { p_partida: partida.id });
+    if (error) {
+      // Sin la migración v2, el admin o el anotador lo pasan desde el menú
+      setAviso('No se pudo tomar el anotador: ' + error.message);
+    } else onCambioPartida({ anotador_id: yo.id });
+    setTomando(false);
+  };
 
   const n = partida.asientos.length;
   const equipos = equiposDesdeAsientos(partida.asientos);
@@ -98,16 +120,17 @@ export default function Anotador({ partida, eventos, estado, soloLectura, onEven
   const cancelar = async () => {
     if (!confirm('¿Cancelar esta partida? No va a contar para las tablas.')) return;
     await supabase.from('partidas').update({ estado: 'cancelada' }).eq('id', partida.id);
+    await supabase.rpc('devolver_partida', { p_partida: partida.id }); // se devuelve lo apostado
     await recargar();
     nav('/');
   };
 
   const etiquetaFase = () => {
-    if (partida.modalidad !== '3v3') return null;
+    if (partida.modalidad !== '3v3' || partida.pica === false) return null;
     if (mano.tipo === 'pica') return `🔀 Pica-pica · ronda ${estado.rondasPica + 1}`;
     if (estado.picaTerminado) return 'Todos contra todos (terminó el pica-pica)';
     if (estado.picaIniciado) return 'Todos contra todos · la próxima es pica-pica';
-    return `Todos contra todos · pica-pica desde ${PICA_INICIO}`;
+    return `Todos contra todos · pica-pica desde ${R.pica_inicio}`;
   };
 
   const ColEquipo = ({ eq }) => (
@@ -116,7 +139,7 @@ export default function Anotador({ partida, eventos, estado, soloLectura, onEven
         <Equipo ids={equipos[eq]} />
       </div>
       <div className="col-puntos">{estado.puntos[eq]}</div>
-      <div className="col-estado">{obj === 30 ? (enBuenas(estado.puntos[eq], obj) ? 'en buenas' : 'en malas') : `a ${obj}`}</div>
+      <div className="col-estado">{tieneMalas(obj) ? (enBuenas(estado.puntos[eq], obj) ? 'en buenas' : 'en malas') : `a ${obj}`}</div>
       <Palitos puntos={estado.puntos[eq]} objetivo={obj} />
       {!soloLectura && (
         <div className="ajustes">
@@ -242,10 +265,39 @@ export default function Anotador({ partida, eventos, estado, soloLectura, onEven
         </div>
       )}
 
-      {soloLectura && (
-        <p className="muted chico centrado">
-          Estás mirando en vivo. Anota <NombreJugador id={partida.anotador_id} link={false} />.
-        </p>
+      {soloLectura && !estado.ganador && (
+        <div className="tomar-anotador">
+          <p className="muted chico">
+            Estás mirando en vivo. Anota <NombreJugador id={partida.anotador_id} link={false} />.
+          </p>
+          <button className="btn btn-bloque" onClick={() => setTomando(true)}>
+            ✋ Anotar esta partida
+          </button>
+        </div>
+      )}
+
+      <PanelApuestas partida={partida} hayPuntos={hayPuntos} />
+
+      {aviso && (
+        <div className="toast" onClick={() => setAviso(null)}>
+          {aviso}
+        </div>
+      )}
+
+      {tomando && (
+        <Modal titulo="¿Tomás el anotador?" onCerrar={() => setTomando(false)}>
+          <p>
+            Vas a pasar a anotar vos. <NombreJugador id={partida.anotador_id} link={false} /> pasa a mirar.
+          </p>
+          <div className="fila-botones grande">
+            <button className="btn btn-primario" onClick={tomarAnotador}>
+              Sí, anoto yo
+            </button>
+            <button className="btn" onClick={() => setTomando(false)}>
+              No
+            </button>
+          </div>
+        </Modal>
       )}
 
       {modal && (
@@ -301,8 +353,7 @@ export default function Anotador({ partida, eventos, estado, soloLectura, onEven
             </button>
           )}
           <p className="muted chico">
-            Falta Envido: en malas vale 15, en buenas lo que le falta al que va ganando, y en pica-pica vale 6. Pica-pica: arranca cuando un equipo llega a {PICA_INICIO}, se alterna con manos de todos contra todos y termina al completar una ronda con {PICA_FIN}{' '}
-            o más.
+            Falta Envido: en malas vale {R.falta_malas}, en buenas lo que le falta al que va ganando, y en pica-pica vale {R.falta_pica}. Pica-pica: arranca cuando un equipo llega a {R.pica_inicio}, se alterna con manos de todos contra todos y termina al completar una ronda con {R.pica_fin} o más.
           </p>
         </Modal>
       )}

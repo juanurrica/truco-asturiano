@@ -1,6 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { supabase, traerTodo } from './supabase.js';
 import { terminadas, resultadosJornadas, jornadasCerradas, racha } from './stats.js';
+import { setReglas, getReglas } from './reglas.js';
+import { saldos, prestamosActivos, resultadosApuestas } from './timba.js';
 import { sincronizar } from './sync.js';
 
 const Ctx = createContext(null);
@@ -16,7 +18,14 @@ export function DatosProvider({ children }) {
     torneoEquipos: [],
     torneoPartidos: [],
     deudas: [],
+    partidasBorradas: [],
+    reglas: {},
+    apuestas: [],
+    movimientos: [],
+    prestamos: [],
+    huevos: [],
   });
+  const [faltaMigracion, setFaltaMigracion] = useState(false);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState(null);
 
@@ -29,7 +38,14 @@ export function DatosProvider({ children }) {
   const recargar = useCallback(async () => {
     if (!sesion) return;
     try {
-      const [jugadores, partidas, jornadas, torneos, torneoEquipos, torneoPartidos, deudas] = await Promise.all([
+      // Tablas de la versión 2: si todavía no se corrió la migración, la app sigue andando igual.
+      let falta = false;
+      const opcional = (tabla, f) =>
+        traerTodo(tabla, f).catch(() => {
+          falta = true;
+          return [];
+        });
+      const [jugadores, todas, jornadas, torneos, torneoEquipos, torneoPartidos, deudas, reglasFilas, apuestas, movimientos, prestamos, huevos] = await Promise.all([
         traerTodo('jugadores', (q) => q.order('nombre')),
         traerTodo('partidas', (q) => q.neq('estado', 'cancelada').order('started_at')),
         traerTodo('jornadas', (q) => q.order('fecha')),
@@ -37,8 +53,18 @@ export function DatosProvider({ children }) {
         traerTodo('torneo_equipos'),
         traerTodo('torneo_partidos', (q) => q.order('ronda').order('orden')),
         traerTodo('deudas', (q) => q.order('created_at', { ascending: false })),
+        opcional('reglas'),
+        opcional('apuestas', (q) => q.order('created_at')),
+        opcional('movimientos', (q) => q.order('created_at')),
+        opcional('prestamos', (q) => q.order('created_at')),
+        opcional('huevos', (q) => q.order('created_at')),
       ]);
-      setDatos({ jugadores, partidas, jornadas, torneos, torneoEquipos, torneoPartidos, deudas });
+      const reglas = reglasFilas[0]?.datos || {};
+      setReglas(reglas);
+      const partidas = todas.filter((p) => !p.borrada_at);
+      const partidasBorradas = todas.filter((p) => p.borrada_at);
+      setFaltaMigracion(falta);
+      setDatos({ jugadores, partidas, partidasBorradas, jornadas, torneos, torneoEquipos, torneoPartidos, deudas, reglas, apuestas, movimientos, prestamos, huevos });
       setError(null);
     } catch (e) {
       console.error(e);
@@ -62,6 +88,10 @@ export function DatosProvider({ children }) {
     const canal = supabase
       .channel('cambios-generales')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'partidas' }, () => {
+        clearTimeout(t);
+        t = setTimeout(recargar, 800);
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'apuestas' }, () => {
         clearTimeout(t);
         t = setTimeout(recargar, 800);
       })
@@ -90,10 +120,13 @@ export function DatosProvider({ children }) {
       morcillaActual: ultima?.morcilla || null,
       rachas,
       jugadorPorId,
+      saldo: saldos(datos.movimientos, datos.jugadores, getReglas()),
+      prestamosActivos: prestamosActivos(datos.prestamos, datos.movimientos),
+      resultadosApuestas: resultadosApuestas(datos.apuestas, datos.movimientos),
       enJuego: datos.partidas.filter((p) => p.estado === 'en_juego'),
     };
   }, [datos, sesion]);
 
-  const valor = { sesion, cargando, error, recargar, ...datos, ...derivados };
+  const valor = { sesion, cargando, error, recargar, faltaMigracion, ...datos, ...derivados };
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>;
 }

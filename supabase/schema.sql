@@ -246,6 +246,15 @@ begin
   end loop;
 end $$;
 
+-- ---------- Permisos de las tablas ----------
+-- Los proyectos nuevos de Supabase no dan acceso automático a las tablas:
+-- se lo damos a los usuarios registrados (las reglas RLS de arriba siguen mandando).
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+grant usage, select on all sequences in schema public to authenticated;
+grant execute on all functions in schema public to anon, authenticated;
+alter default privileges in schema public grant select, insert, update, delete on tables to authenticated;
+
 -- ---------- Tiempo real (para seguir partidas en vivo) ----------
 do $$ begin
   begin alter publication supabase_realtime add table public.eventos; exception when duplicate_object then null; end;

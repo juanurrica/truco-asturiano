@@ -1,5 +1,5 @@
 import { supabase } from './supabase.js';
-import { encolarCambioPartida, encolarEvento } from './sync.js';
+import { encolarCambioPartida, encolarEvento, sincronizar } from './sync.js';
 import { resumenPartida } from './engine.js';
 import { avanzarEnLista, campeonEliminacion, uid } from './torneos.js';
 import { nombreCorto } from './util.js';
@@ -24,6 +24,13 @@ export async function cerrarPartida(partida, estado, { torneoPartidos = [], torn
   const resumen = resumenPartida(estado);
   const cambios = { estado: 'terminada', resumen, finished_at: new Date().toISOString() };
   encolarCambioPartida(partida.id, cambios);
+  // Pagar las apuestas (si no hay internet, se paga cuando alguien abra el resumen).
+  try {
+    await sincronizar();
+    await supabase.rpc('liquidar_partida', { p_partida: partida.id });
+  } catch {
+    /* se reintenta desde el resumen */
+  }
 
   if (partida.torneo_partido_id && estado.ganador) {
     try {
@@ -51,6 +58,7 @@ export async function cerrarPartida(partida, estado, { torneoPartidos = [], torn
               .from('torneos')
               .update({ estado: 'terminado', campeon_equipo_id: campeon, subcampeon_equipo_id: sub, campeon_jugadores: eq?.jugadores || [] })
               .eq('id', torneo.id);
+            await supabase.rpc('liquidar_torneo', { p_torneo: torneo.id });
           }
         }
       }

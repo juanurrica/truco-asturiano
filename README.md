@@ -14,7 +14,7 @@ Código abierto bajo licencia MIT.
   - Si no se quiere, solo se suman los puntos. Si se quiere, se marca quién ganó (y los tantos del envido).
   - +1 / −1 para corregir palitos (quedan registrados como ajuste) y botón Deshacer.
   - Funciona sin conexión: guarda en el celular y sube cuando vuelve internet.
-  - Cualquiera puede ser el anotador, juegue o no, y se puede pasar el anotador a otra persona. El resto sigue la partida en vivo.
+  - Cualquiera puede ser el anotador, juegue o no. Cualquier usuario puede tocar **"Anotar esta partida"** y pasa a anotar él; el anterior queda mirando. El resto sigue la partida en vivo.
 - **Pica-pica (3 vs 3)**: arranca cuando un equipo llega a 5 y se alterna una mano de todos contra todos con una ronda de pica-pica. Termina al completar una ronda con 25 o más. Los cruces se calculan solos: cada uno juega contra el rival que tiene enfrente.
 - **Momentos épicos**: "le salió el ancho de espada", "le ganaron al ancho" (se anota quién tenía el ancho y quién le ganó la mano) y el festejo con sonido de la Falta Envido.
 - **MVP asturiano** de cada mano y de cada partida: puntos que aportó cada uno, más los momentos épicos.
@@ -23,6 +23,11 @@ Código abierto bajo licencia MIT.
 - **Perfil**: con quién jugó, a quiénes les jugó, mejor y peor compañero, su cliente y su verdugo, su hijo y su padre en el pica-pica, rachas 🔥/💀 y logros.
 - **Jornadas**: 👑 Rey Pelayo y 🌭 "Se comió toda la morcilla asturiana", con imagen para compartir.
 - **Torneos**: eliminación directa, grupos + eliminación o todos contra todos. Incluye sorteo de equipos, cuadro, campeón y salón de la fama.
+- **Sorteo de la noche**: se marca quiénes están y se sortean parejas, tríos o mano a mano, al azar o equilibrado por ranking. Las parejas quedan firmes toda la noche y se sientan con un toque.
+- **Récords**: mayor remontada, paliza más grande, rachas, más anchos en una noche, más ganadas en una jornada, envido más alto, partida más larga y mayor batacazo. En el feed aparece solo cuando se rompe uno.
+- **Timba** (reputación, no plata): cada uno arranca con 1000. Se apuesta desde que se crea la partida hasta el primer punto, de a 10 y hasta el 25% de lo que tenés. Pozo compartido: cuanto menos le apuestan a un equipo, más paga. Cada jugador que gana se lleva el 5% del pozo. En torneos se apuesta al subcampeón. Préstamos entre amigos con el interés que elige el que presta, y Arieta, el usurero, para el que quedó seco. Títulos 🎰 Timbero y 💸 Fundido.
+- **Admin**: reglas editables (y recalcular estadísticas), fusionar jugadores repetidos, cambiar contraseñas, papelera de 30 días y descarga de respaldo.
+- **Sorpresas** escondidas en la app.
 - **Extras**: feed con reacciones y comentarios, fotos, "¿Quién paga?", títulos (jugador del mes, pareja maldita…), "El año en el truco", compartir por WhatsApp como imagen y modo claro/oscuro.
 
 ## Probarla sin instalar nada (modo demo)
@@ -103,18 +108,23 @@ tests/              ← pruebas del motor
 
 ### Reglas que se pueden ajustar
 
-En `src/lib/engine.js`:
+El admin las cambia desde la app (**Más → Admin → Reglas**): puntajes, Falta Envido, pica-pica, MVP, "papá de", hora de corte de la jornada y todo lo de la timba. Se guardan en la tabla `reglas` y cada partida guarda una copia de las reglas con que se jugó. Los valores de fábrica están en `src/lib/reglas.js`.
 
-- `PICA_INICIO` (5) y `PICA_FIN` (25).
-- `FALTA_EN_MALAS` (15) y `FALTA_EN_PICA` (6); en buenas, la falta vale lo que le falta al que va ganando.
-- `PESOS_IMPACTO`: cómo se calcula el MVP.
+### Despertador
 
-En `src/lib/util.js`, `fechaJornada`: lo jugado hasta las 6 de la mañana cuenta para la noche anterior.
+El plan gratis de Supabase pausa el proyecto si pasa una semana sin uso. `vercel.json` programa una llamada diaria a `api/despertador.js`, que hace una consulta mínima y, de paso, vacía la papelera de más de 30 días.
+
+## Actualizar de la versión 1 a la 2
+
+1. En la app: **Más → Admin → Respaldo → Descargar respaldo** (por las dudas).
+2. En Supabase, **SQL Editor**: pegá `supabase/migracion-v2.sql` y tocá **Run**. Solo agrega cosas; no toca lo que ya está.
+3. Subí los archivos nuevos a GitHub. Vercel publica solo.
 
 ## Seguridad y privacidad
 
 - Las claves van en variables de entorno y nunca se suben al repositorio (`.env` está en `.gitignore`). La anon key de Supabase es pública por diseño. La seguridad la dan las políticas RLS de `schema.sql`.
-- Solo los usuarios registrados ven los datos. Solo el anotador de una partida (o un admin) puede anotar en ella.
+- Solo los usuarios registrados ven los datos. Solo el anotador de una partida puede anotar en ella (cualquiera puede tomar el anotador).
+- Las apuestas, préstamos y pagos pasan por funciones de la base (`security definer`): nadie puede escribirse reputación a mano.
 
 ## Licencia
 

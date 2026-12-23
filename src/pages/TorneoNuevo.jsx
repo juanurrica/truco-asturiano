@@ -114,7 +114,9 @@ export default function TorneoNuevo() {
           setEquipos([]);
         }}
       />
-      <Tabs opciones={Object.entries(FORMATOS)} valor={formato} onCambio={setFormato} />
+      <div className="tabs-scroll">
+        <Tabs opciones={Object.entries(FORMATOS)} valor={formato} onCambio={setFormato} />
+      </div>
       <Tabs
         opciones={[
           [15, 'A 15'],

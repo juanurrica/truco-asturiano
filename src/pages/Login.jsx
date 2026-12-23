@@ -2,6 +2,18 @@ import { useState } from 'react';
 import { supabase, emailDeUsuario } from '../lib/supabase.js';
 import { Escudo, Tabs } from '../components/ui.jsx';
 
+// Convierte lo que escriban en un usuario válido:
+// "Juan Pérez" → "juanperez", "Ñeri_10" → "neri_10".
+export function normalizarUsuario(texto) {
+  return texto
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, '')
+    .replace(/[^a-z0-9_.]/g, '')
+    .slice(0, 24);
+}
+
 export default function Login() {
   const [modo, setModo] = useState('entrar');
   const [username, setUsername] = useState('');
@@ -13,9 +25,9 @@ export default function Login() {
   const enviar = async (e) => {
     e.preventDefault();
     setMsg(null);
-    const u = username.trim().toLowerCase();
-    if (!/^[a-z0-9_.]{3,24}$/.test(u)) {
-      setMsg('El usuario tiene que tener entre 3 y 24 letras, números, punto o guion bajo (sin espacios).');
+    const u = normalizarUsuario(username);
+    if (u.length < 3) {
+      setMsg('El usuario tiene que tener al menos 3 letras o números.');
       return;
     }
     setCargando(true);
@@ -57,7 +69,20 @@ export default function Login() {
       <form onSubmit={enviar} className="form">
         <label>
           Usuario
-          <input value={username} onChange={(e) => setUsername(e.target.value)} autoCapitalize="none" autoComplete="username" required />
+          <input
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            autoCapitalize="none"
+            autoCorrect="off"
+            autoComplete="username"
+            placeholder="Ej: juanperez"
+            required
+          />
+          {username && normalizarUsuario(username) !== username && (
+            <small className="muted">
+              Tu usuario va a ser: <b>{normalizarUsuario(username)}</b>
+            </small>
+          )}
         </label>
         {modo === 'registro' && (
           <label>

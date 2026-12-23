@@ -50,7 +50,27 @@ export async function traerTodo(tabla, construir = (q) => q) {
   return out;
 }
 
-export async function subirFoto(archivo, carpeta) {
+// Achica las fotos antes de subirlas (una foto de celular pesa varios MB; así queda en ~150 KB).
+async function achicarImagen(archivo, max = 1200) {
+  if (!archivo.type.startsWith('image/') || archivo.type === 'image/gif' || archivo.type === 'image/svg+xml') return archivo;
+  try {
+    const bmp = await createImageBitmap(archivo, { imageOrientation: 'from-image' });
+    const escala = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    if (escala === 1 && archivo.size < 400_000) return archivo;
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * escala);
+    c.height = Math.round(bmp.height * escala);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    const blob = await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.82));
+    if (!blob || blob.size >= archivo.size) return archivo;
+    return new File([blob], archivo.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' });
+  } catch {
+    return archivo;
+  }
+}
+
+export async function subirFoto(original, carpeta) {
+  const archivo = await achicarImagen(original, carpeta.startsWith('avatares') ? 500 : 1200);
   const ext = (archivo.name.split('.').pop() || 'jpg').toLowerCase();
   const ruta = `${carpeta}/${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
   const { error } = await supabase.storage.from('fotos').upload(ruta, archivo, { upsert: false, contentType: archivo.type });

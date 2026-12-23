@@ -9,6 +9,15 @@ import '@fontsource/nunito/400.css';
 import '@fontsource/nunito/600.css';
 import '@fontsource/nunito/700.css';
 import './styles.css';
+import { registerSW } from 'virtual:pwa-register';
+
+// Aviso de versión nueva (para que el iPhone no se quede con la vieja)
+const actualizar = registerSW({
+  onNeedRefresh() {
+    window.__trucoActualizar = actualizar;
+    window.dispatchEvent(new Event('truco:version-nueva'));
+  },
+});
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

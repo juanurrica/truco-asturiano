@@ -2,6 +2,8 @@
 // Sirve para probar la app sin crear la base de datos. No se comparte con nadie.
 
 import { calcularEstado, resumenPartida, crucesPica } from './engine.js';
+import { mezclarReglas } from './reglas.js';
+import { repartirPozo, saldos, deudaRestante, topeApuesta, abajo10, arriba10 } from './timba.js';
 
 const CLAVE = 'truco:demo-db';
 const nuevoId = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Math.random().toString(36).slice(2));
@@ -15,6 +17,10 @@ const DEFAULTS = {
   torneo_partidos: () => ({ ganador_equipo: null, match_id: null, grupo: null }),
   deudas: () => ({ pagada: false, created_at: new Date().toISOString() }),
   comentarios: () => ({ created_at: new Date().toISOString() }),
+  apuestas: () => ({ created_at: new Date().toISOString() }),
+  movimientos: () => ({ created_at: new Date().toISOString() }),
+  prestamos: () => ({ created_at: new Date().toISOString(), estado: 'pedido', a_devolver: 0 }),
+  huevos: () => ({ created_at: new Date().toISOString() }),
 };
 const CLAVES_UNICAS = { jornadas: ['fecha'], reacciones: ['partida_id', 'jugador_id', 'emoji'] };
 
@@ -237,12 +243,23 @@ class Consulta {
           if (this.op === 'insert') return { data: null, error: { message: 'Ya existe' } };
           if (!this.opts?.ignoreDuplicates) Object.assign(existente, f);
         } else t.push(completar(f));
+        // Igual que el trigger de la base: el primer punto cierra las apuestas
+        if (this.tabla === 'eventos' && ['envido', 'truco', 'mano_simple', 'ajuste'].includes(f.tipo)) {
+          const p = (db.tablas.partidas || []).find((x) => x.id === f.partida_id);
+          if (p) p.apuestas_cerradas = true;
+        }
       }
-      this.db.escribir(db);
+      this.db.escribir(db, this.tabla === 'eventos' ? 'partidas' : this.tabla);
       return { data: null, error: null };
     }
     if (this.op === 'update') {
-      t.filter(pasa).forEach((r) => Object.assign(r, this.cambios));
+      t.filter(pasa).forEach((r) => {
+        Object.assign(r, this.cambios);
+        if (this.tabla === 'torneo_partidos' && this.cambios.match_id) {
+          const tor = (db.tablas.torneos || []).find((x) => x.id === r.torneo_id);
+          if (tor) tor.apuestas_cerradas = true;
+        }
+      });
       this.db.escribir(db, this.tabla);
       return { data: null, error: null };
     }
@@ -285,8 +302,19 @@ export function crearClienteDemo() {
     db.sesion = db.usuario;
     guardar(db);
   }
+  for (const t of ['apuestas', 'movimientos', 'prestamos', 'huevos']) db.tablas[t] ||= [];
+  db.tablas.reglas ||= [{ id: 1, datos: {} }];
   return {
     from: (tabla) => new Consulta(api, tabla),
+    rpc: async (nombre, args = {}) => {
+      try {
+        const data = rpcDemo(db, nombre, args);
+        api.escribir(db, 'partidas');
+        return { data, error: null };
+      } catch (e) {
+        return { data: null, error: { message: e.message } };
+      }
+    },
     auth: {
       getSession: async () => ({ data: { session: sesion() } }),
       onAuthStateChange: (f) => {
@@ -364,4 +392,161 @@ export function crearClienteDemo() {
 
 export function reiniciarDemo() {
   localStorage.removeItem(CLAVE);
+}
+
+// ---------- Funciones de la base, imitadas para el modo demo ----------
+function rpcDemo(db, nombre, a) {
+  const T = db.tablas;
+  const R = mezclarReglas(T.reglas?.[0]?.datos);
+  const yo = T.jugadores.find((j) => j.user_id === db.sesion)?.id;
+  const saldo = (id) => saldos(T.movimientos, T.jugadores, R)[id] ?? R.reputacion_inicial;
+  const mov = (m) => T.movimientos.push({ id: nuevoId(), created_at: new Date().toISOString(), partida_id: null, torneo_id: null, prestamo_id: null, ...m });
+  const esAdmin = () => Boolean(T.jugadores.find((j) => j.id === yo)?.is_admin);
+  const acreditar = (jugador, monto, tipo, partida, torneo, cobra = true) => {
+    if (monto <= 0) return;
+    mov({ jugador_id: jugador, tipo, monto, partida_id: partida, torneo_id: torneo });
+    if (!cobra) return;
+    let resto = abajo10((monto * R.prestamo_descuento_pct) / 100);
+    for (const p of T.prestamos.filter((x) => x.deudor_id === jugador && x.estado === 'activo')) {
+      if (resto <= 0) break;
+      const falta = deudaRestante(p, T.movimientos);
+      if (falta <= 0) continue;
+      const pago = Math.min(falta, resto);
+      mov({ jugador_id: jugador, tipo: 'pago_prestamo', monto: -pago, partida_id: partida, torneo_id: torneo, prestamo_id: p.id });
+      if (p.prestamista_id) mov({ jugador_id: p.prestamista_id, tipo: 'cobro_prestamo', monto: pago, partida_id: partida, torneo_id: torneo, prestamo_id: p.id });
+      resto -= pago;
+    }
+  };
+  const pagar = (apuestas, ganadoras, bolsa, partida, torneo) => {
+    for (const pago of repartirPozo(apuestas, ganadoras, bolsa, R)) acreditar(pago.jugador_id, pago.monto, pago.tipo, partida, torneo, pago.cobraDeudas);
+  };
+  const validarMonto = (m) => {
+    if (!m || m <= 0 || m % 10) throw new Error('Se apuesta de a 10.');
+    const tope = topeApuesta(saldo(yo), R);
+    if (m > tope) throw new Error(`Tu tope para esta apuesta es ${tope}.`);
+  };
+  switch (nombre) {
+    case 'apostar': {
+      const p = T.partidas.find((x) => x.id === a.p_partida);
+      if (!p || p.estado !== 'en_juego' || p.borrada_at) throw new Error('Esta partida no acepta apuestas.');
+      if (p.apuestas_cerradas) throw new Error('Las apuestas ya cerraron: se anotó el primer punto.');
+      if (p.asientos.includes(yo)) throw new Error('Los que juegan no apuestan: si ganan se llevan su bolsa.');
+      validarMonto(a.p_monto);
+      if (T.apuestas.some((x) => x.partida_id === p.id && x.jugador_id === yo)) throw new Error('Ya apostaste en esta partida.');
+      T.apuestas.push({ id: nuevoId(), partida_id: p.id, torneo_id: null, jugador_id: yo, equipo: a.p_equipo, monto: a.p_monto, created_at: new Date().toISOString() });
+      mov({ jugador_id: yo, tipo: 'apuesta', monto: -a.p_monto, partida_id: p.id });
+      return null;
+    }
+    case 'apostar_torneo': {
+      const t = T.torneos.find((x) => x.id === a.p_torneo);
+      if (!t || t.estado !== 'en_curso' || t.apuestas_cerradas || T.torneo_partidos.some((x) => x.torneo_id === t.id && x.match_id))
+        throw new Error('Las apuestas de este torneo están cerradas.');
+      const eq = T.torneo_equipos.find((x) => x.id === a.p_equipo);
+      if (!eq) throw new Error('Equipo inválido.');
+      if (eq.jugadores.includes(yo)) throw new Error('No podés apostar a tu propio equipo.');
+      validarMonto(a.p_monto);
+      if (T.apuestas.some((x) => x.torneo_id === t.id && x.jugador_id === yo)) throw new Error('Ya apostaste en este torneo.');
+      T.apuestas.push({ id: nuevoId(), partida_id: null, torneo_id: t.id, jugador_id: yo, torneo_equipo_id: eq.id, monto: a.p_monto, created_at: new Date().toISOString() });
+      mov({ jugador_id: yo, tipo: 'apuesta', monto: -a.p_monto, torneo_id: t.id });
+      return null;
+    }
+    case 'liquidar_partida': {
+      const p = T.partidas.find((x) => x.id === a.p_partida);
+      if (!p || p.estado !== 'terminada' || p.borrada_at || !['A', 'B'].includes(p.resumen?.ganador)) return null;
+      if (T.movimientos.some((m) => m.partida_id === p.id && ['cobro', 'bolsa', 'devolucion'].includes(m.tipo))) return null;
+      const aps = T.apuestas.filter((x) => x.partida_id === p.id);
+      if (!aps.length) return null;
+      const g = p.resumen.ganador;
+      const bolsa = p.asientos.filter((_, i) => (i % 2 === 0) === (g === 'A'));
+      pagar(aps, aps.filter((x) => x.equipo === g).map((x) => x.id), bolsa, p.id, null);
+      return null;
+    }
+    case 'liquidar_torneo': {
+      const t = T.torneos.find((x) => x.id === a.p_torneo);
+      if (!t || t.estado !== 'terminado' || !t.subcampeon_equipo_id) return null;
+      if (T.movimientos.some((m) => m.torneo_id === t.id && ['cobro', 'bolsa', 'devolucion'].includes(m.tipo))) return null;
+      const aps = T.apuestas.filter((x) => x.torneo_id === t.id);
+      if (!aps.length) return null;
+      pagar(aps, aps.filter((x) => x.torneo_equipo_id === t.subcampeon_equipo_id).map((x) => x.id), t.campeon_jugadores || [], null, t.id);
+      return null;
+    }
+    case 'revertir_partida':
+      if (!esAdmin()) throw new Error('Solo el admin.');
+      T.movimientos = T.movimientos.filter((m) => !(m.partida_id === a.p_partida && ['cobro', 'bolsa', 'devolucion', 'pago_prestamo', 'cobro_prestamo'].includes(m.tipo)));
+      return null;
+    case 'devolver_partida': {
+      const p = T.partidas.find((x) => x.id === a.p_partida);
+      if (!p || !(p.estado === 'cancelada' || p.borrada_at)) return null;
+      if (T.movimientos.some((m) => m.partida_id === p.id && ['cobro', 'bolsa', 'devolucion'].includes(m.tipo))) return null;
+      for (const ap of T.apuestas.filter((x) => x.partida_id === p.id)) acreditar(ap.jugador_id, ap.monto, 'devolucion', p.id, null, false);
+      return null;
+    }
+    case 'pedir_prestamo':
+      if (!a.p_prestamista || a.p_prestamista === yo) throw new Error('Préstamo inválido.');
+      if (!a.p_monto || a.p_monto % 10) throw new Error('Se presta de a 10.');
+      if (T.prestamos.some((p) => p.deudor_id === yo && p.prestamista_id === a.p_prestamista && p.estado === 'pedido')) throw new Error('Ya le pediste a esa persona: esperá que conteste.');
+      T.prestamos.push({ id: nuevoId(), prestamista_id: a.p_prestamista, deudor_id: yo, monto: a.p_monto, a_devolver: 0, estado: 'pedido', created_at: new Date().toISOString() });
+      return null;
+    case 'responder_prestamo': {
+      const p = T.prestamos.find((x) => x.id === a.p_prestamo);
+      if (!p || p.prestamista_id !== yo || p.estado !== 'pedido') throw new Error('Ese pedido ya no está disponible.');
+      if (!a.p_acepta) {
+        p.estado = 'rechazado';
+        return null;
+      }
+      if (saldo(yo) < p.monto) throw new Error('No te alcanza para prestar eso.');
+      p.estado = 'activo';
+      p.a_devolver = p.monto + arriba10((p.monto * Math.max(0, a.p_interes || 0)) / 100);
+      mov({ jugador_id: yo, tipo: 'prestamo_dado', monto: -p.monto, prestamo_id: p.id });
+      mov({ jugador_id: p.deudor_id, tipo: 'prestamo_recibido', monto: p.monto, prestamo_id: p.id });
+      return null;
+    }
+    case 'pedir_arieta': {
+      if (saldo(yo) >= R.arieta_umbral) throw new Error(`Arieta solo le presta al que tiene menos de ${R.arieta_umbral}.`);
+      if (T.prestamos.some((p) => p.deudor_id === yo && !p.prestamista_id && p.estado === 'activo' && deudaRestante(p, T.movimientos) > 0))
+        throw new Error('Todavía le debés a Arieta.');
+      const id = nuevoId();
+      T.prestamos.push({ id, prestamista_id: null, deudor_id: yo, monto: R.arieta_monto, a_devolver: R.arieta_devolver, estado: 'activo', created_at: new Date().toISOString() });
+      mov({ jugador_id: yo, tipo: 'prestamo_recibido', monto: R.arieta_monto, prestamo_id: id });
+      return null;
+    }
+    case 'tomar_anotador': {
+      const p = T.partidas.find((x) => x.id === a.p_partida && x.estado === 'en_juego');
+      if (p) p.anotador_id = yo;
+      return null;
+    }
+    case 'guardar_sorteo': {
+      const j = T.jornadas.find((x) => x.id === a.p_jornada);
+      if (j) j.sorteo = a.p_sorteo;
+      return null;
+    }
+    case 'huevo_descubierto':
+      if (yo && !T.huevos.some((h) => h.huevo === a.p_huevo && h.jugador_id === yo))
+        T.huevos.push({ huevo: a.p_huevo, jugador_id: yo, created_at: new Date().toISOString() });
+      return null;
+    case 'admin_cambiar_clave':
+      if (!esAdmin()) throw new Error('Solo el admin.');
+      if (!a.p_clave || a.p_clave.length < 6) throw new Error('La contraseña tiene que tener al menos 6 caracteres.');
+      return null;
+    case 'admin_fusionar': {
+      if (!esAdmin()) throw new Error('Solo el admin.');
+      const { p_origen: o, p_destino: d } = a;
+      if (o === d) throw new Error('Elegí dos jugadores distintos.');
+      const jo = T.jugadores.find((j) => j.id === o);
+      const jd = T.jugadores.find((j) => j.id === d);
+      if (jo?.user_id && jo.user_id === db.sesion) throw new Error('No podés fusionar tu propia cuenta como origen: elegila como destino.');
+      T.jugadores = T.jugadores.filter((j) => j.id !== o);
+      const texto = JSON.stringify(T).split(o).join(d);
+      Object.assign(T, JSON.parse(texto));
+      const dest = T.jugadores.find((j) => j.id === d);
+      if (dest && !dest.user_id && jo?.user_id) dest.user_id = jo.user_id;
+      if (dest && jo) dest.apodo ||= jo.apodo;
+      void jd;
+      return null;
+    }
+    case 'despertador':
+      return { ok: true };
+    default:
+      throw new Error('Función desconocida: ' + nombre);
+  }
 }

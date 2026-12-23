@@ -2,8 +2,11 @@
 // El estado de una partida se reconstruye siempre a partir de su lista de eventos
 // (event sourcing). Así funcionan "deshacer", las correcciones y el modo sin conexión.
 
-export const PICA_INICIO = 5; // el pica-pica arranca cuando un equipo llega a 5
-export const PICA_FIN = 25; // termina al completar una ronda de pica-pica con 25 o más
+import { getReglas, reglasDePartida, tieneMalas, mitad } from './reglas.js';
+
+// Valores de pica-pica por defecto (el admin los puede cambiar en Reglas)
+export const PICA_INICIO = 5;
+export const PICA_FIN = 25;
 
 export const equipoDeAsiento = (asiento) => (asiento % 2 === 0 ? 'A' : 'B');
 export const rival = (eq) => (eq === 'A' ? 'B' : 'A');
@@ -32,27 +35,24 @@ export function crucesPica(asientos) {
 
 const VALOR_ENVIDO = { E: 2, R: 3 };
 
-// Falta Envido (reglas del grupo):
+// Falta Envido (reglas del grupo, configurables):
 // - En un cruce de pica-pica vale 6.
-// - A 30, si el que va ganando está en malas, vale 15.
+// - Si el que va ganando está en malas, vale 15.
 // - Si no, vale lo que le falta al que va ganando para llegar al total.
-export const FALTA_EN_MALAS = 15;
-export const FALTA_EN_PICA = 6;
-
-export function puntosFalta(puntos, objetivo, enPica = false) {
-  if (enPica) return FALTA_EN_PICA;
+export function puntosFalta(puntos, objetivo, enPica = false, R = getReglas()) {
+  if (enPica) return R.falta_pica;
   const lider = Math.max(puntos.A, puntos.B);
-  if (objetivo === 30 && lider < 15) return FALTA_EN_MALAS;
+  if (tieneMalas(objetivo) && lider < mitad(objetivo)) return R.falta_malas;
   return objetivo - lider;
 }
 
-export function puntosEnvido(cadena, querido, puntos, objetivo, enPica = false) {
+export function puntosEnvido(cadena, querido, puntos, objetivo, enPica = false, R = getReglas()) {
   if (!cadena || cadena.length === 0) return 0;
   if (!querido) {
     const previos = cadena.slice(0, -1).reduce((s, c) => s + (VALOR_ENVIDO[c] || 0), 0);
     return Math.max(1, previos);
   }
-  if (cadena.includes('F')) return puntosFalta(puntos, objetivo, enPica);
+  if (cadena.includes('F')) return puntosFalta(puntos, objetivo, enPica, R);
   return cadena.reduce((s, c) => s + (VALOR_ENVIDO[c] || 0), 0);
 }
 
@@ -115,7 +115,8 @@ export function calcularEstado(match, eventos = []) {
   const asientos = match.asientos || [];
   const n = asientos.length || 2;
   const objetivo = match.puntos_objetivo || 30;
-  const esTrio = match.modalidad === '3v3' && n === 6;
+  const R = reglasDePartida(match);
+  const esTrio = match.modalidad === '3v3' && n === 6 && match.pica !== false;
 
   const st = {
     puntos: { A: 0, B: 0 },
@@ -132,6 +133,7 @@ export function calcularEstado(match, eventos = []) {
   asientos.forEach((id, i) => {
     st.jugadores[id] = statsJugadorVacio(equipoDeAsiento(i));
   });
+  st.reglas = R;
   st.manos.push(nuevaMano(0, 'redonda', st.repartidor, asientos));
 
   const manoActual = () => st.manos[st.manos.length - 1];
@@ -173,8 +175,8 @@ export function calcularEstado(match, eventos = []) {
       case 'envido': {
         if (st.ganador) break;
         const eq = p.equipo;
-        const enMalas = objetivo === 30 && Math.max(st.puntos.A, st.puntos.B) < 15;
-        const pts = puntosEnvido(p.cadena, p.querido, st.puntos, objetivo, p.cruce != null);
+        const enMalas = tieneMalas(objetivo) && Math.max(st.puntos.A, st.puntos.B) < mitad(objetivo);
+        const pts = puntosEnvido(p.cadena, p.querido, st.puntos, objetivo, p.cruce != null, R);
         const j = p.querido ? jugadorAtribuido(p, eq) : null;
         sumar(eq, pts, j, p.cruce);
         if (j && st.jugadores[j]) {
@@ -240,10 +242,10 @@ export function calcularEstado(match, eventos = []) {
         if (esTrio) {
           if (mano.tipo === 'pica') {
             st.rondasPica += 1;
-            if (Math.max(st.puntos.A, st.puntos.B) >= PICA_FIN) st.picaTerminado = true;
+            if (Math.max(st.puntos.A, st.puntos.B) >= R.pica_fin) st.picaTerminado = true;
           }
           if (!st.picaTerminado) {
-            if (!st.picaIniciado && Math.max(st.puntos.A, st.puntos.B) >= PICA_INICIO) {
+            if (!st.picaIniciado && Math.max(st.puntos.A, st.puntos.B) >= R.pica_inicio) {
               st.picaIniciado = true;
               siguiente = 'pica';
             } else if (st.picaIniciado) {
@@ -260,7 +262,7 @@ export function calcularEstado(match, eventos = []) {
     }
   }
 
-  calcularImpacto(st);
+  calcularImpacto(st, R.mvp);
   return st;
 }
 
@@ -278,22 +280,22 @@ export function manoDelCruce(cruce, repartidor, n) {
 
 // ---------- MVP asturiano ----------
 
-export const PESOS_IMPACTO = { punto: 1, ancho: 1, falta: 2, anchoPerdido: -2, leGanoAlAncho: 2 };
+export const PESOS_IMPACTO = { punto: 1, ancho: 1, falta: 2, anchoPerdido: -2, leGanoAlAncho: 2 }; // por defecto
 
-function calcularImpacto(st) {
+function calcularImpacto(st, PESOS = PESOS_IMPACTO) {
   for (const mano of st.manos) {
     const imp = {};
     const add = (j, v) => {
       if (!j) return;
       imp[j] = (imp[j] || 0) + v;
     };
-    for (const [j, pts] of Object.entries(mano.porJugador)) add(j, pts * PESOS_IMPACTO.punto);
+    for (const [j, pts] of Object.entries(mano.porJugador)) add(j, pts * PESOS.punto);
     for (const m of mano.momentos) {
-      if (m.tipo === 'ancho_espada') add(m.jugador, PESOS_IMPACTO.ancho);
-      if (m.tipo === 'falta') add(m.jugador, PESOS_IMPACTO.falta);
+      if (m.tipo === 'ancho_espada') add(m.jugador, PESOS.ancho);
+      if (m.tipo === 'falta') add(m.jugador, PESOS.falta);
       if (m.tipo === 'ancho_perdido') {
-        add(m.jugador, PESOS_IMPACTO.anchoPerdido);
-        if (m.ganador) add(m.ganador, PESOS_IMPACTO.leGanoAlAncho);
+        add(m.jugador, PESOS.anchoPerdido);
+        if (m.ganador) add(m.ganador, PESOS.leGanoAlAncho);
       }
     }
     mano.impacto = imp;
@@ -303,11 +305,11 @@ function calcularImpacto(st) {
   }
   for (const [j, js] of Object.entries(st.jugadores)) {
     js.impacto =
-      js.puntos * PESOS_IMPACTO.punto +
-      js.anchos * PESOS_IMPACTO.ancho +
-      js.faltas * PESOS_IMPACTO.falta +
-      js.anchosPerdidos * PESOS_IMPACTO.anchoPerdido +
-      js.leGanoAlAncho * PESOS_IMPACTO.leGanoAlAncho;
+      js.puntos * PESOS.punto +
+      js.anchos * PESOS.ancho +
+      js.faltas * PESOS.falta +
+      js.anchosPerdidos * PESOS.anchoPerdido +
+      js.leGanoAlAncho * PESOS.leGanoAlAncho;
     st.jugadores[j] = js;
   }
 }
@@ -357,5 +359,5 @@ export function resumenPartida(st) {
 }
 
 export function enBuenas(puntos, objetivo) {
-  return objetivo === 30 && puntos >= 15;
+  return tieneMalas(objetivo) && puntos >= mitad(objetivo);
 }

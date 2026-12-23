@@ -1,6 +1,11 @@
 import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import Records from '../components/Records.jsx';
+import Timba from '../components/Timba.jsx';
+import { TitulosDelMomento } from './Titulos.jsx';
 import { useDatos } from '../lib/store.jsx';
-import { terminadas, tablaJugadores, tablaCombinaciones, rankingPica, contarTitulosJornada, anioDe } from '../lib/stats.js';
+import { terminadas, tablaJugadores, tablaCombinaciones, rankingPica, contarTitulosJornada, anioDe, tablaCompleta } from '../lib/stats.js';
+import TablaPosiciones from '../components/TablaPosiciones.jsx';
 import { Equipo, NombreJugador, Tabs, Vacio } from '../components/ui.jsx';
 
 export function SelectorPeriodo({ valor, onCambio, partidas }) {
@@ -51,6 +56,8 @@ function Ranking({ filas, columnas, vacio = 'Todavía no hay datos.' }) {
 
 export default function Tablas() {
   const { partidas, jugadores, cerradas } = useDatos();
+  const [qs, setQs] = useSearchParams();
+  const seccion = qs.get('ver') || 'posiciones';
   const [anio, setAnio] = useState(String(new Date().getFullYear()));
   const [tab, setTab] = useState('jugadores');
   const [mod, setMod] = useState('');
@@ -59,13 +66,34 @@ export default function Tablas() {
   const conMod = useMemo(() => (mod ? base.filter((p) => p.modalidad === mod) : base), [base, mod]);
   const tabla = useMemo(() => tablaJugadores(conMod, jugadores), [conMod, jugadores]);
   const { reyes, morcillas } = useMemo(() => contarTitulosJornada(cerradas, anio || null), [cerradas, anio]);
+  const cerradasPeriodo = useMemo(
+    () => (anio ? cerradas.filter((r) => new Date(r.jornada.fecha + 'T12:00:00').getFullYear() === Number(anio)) : cerradas),
+    [cerradas, anio]
+  );
+  const completa = useMemo(() => tablaCompleta(conMod, jugadores, cerradasPeriodo), [conMod, jugadores, cerradasPeriodo]);
 
   const jug = (f) => <NombreJugador id={f.id} avatar size={24} />;
 
   return (
     <div className="pagina">
       <h1>Tablas</h1>
+      <div className="tabs secciones">
+        {[
+          ['posiciones', '📊 Posiciones'],
+          ['records', '🏅 Récords'],
+          ['timba', '🎰 Timba'],
+        ].map(([v, l]) => (
+          <button key={v} className={seccion === v ? 'activo' : ''} onClick={() => setQs(v === 'posiciones' ? {} : { ver: v }, { replace: true })}>
+            {l}
+          </button>
+        ))}
+      </div>
       <SelectorPeriodo valor={anio} onCambio={setAnio} partidas={partidas.filter((p) => p.estado === 'terminada')} />
+      {seccion === 'records' && <Records anio={anio} />}
+      {seccion === 'timba' && <Timba anio={anio} />}
+      {seccion === 'posiciones' && (
+      <>
+      <TitulosDelMomento />
       <div className="tabs-scroll">
         <Tabs
           opciones={[
@@ -94,18 +122,7 @@ export default function Tablas() {
             valor={mod}
             onCambio={setMod}
           />
-          <Ranking
-            filas={tabla}
-            columnas={[
-              { t: 'Jugador', v: jug },
-              { t: 'PJ', v: (f) => f.pj, title: 'Partidas jugadas' },
-              { t: 'PG', v: (f) => f.pg, title: 'Ganadas' },
-              { t: 'PP', v: (f) => f.pp, title: 'Perdidas' },
-              { t: '%', v: (f) => `${f.pct}%`, title: '% de victorias' },
-              { t: 'Ranking', v: (f) => <b>{f.elo}</b>, title: 'Puntos de ranking (ELO): ganarle a uno de arriba suma más' },
-            ]}
-          />
-          <p className="muted chico">El ranking es tipo ELO: todos arrancan en 1000. Ganarle a alguien de arriba suma más que ganarle a alguien de abajo.</p>
+          <TablaPosiciones filas={completa} />
         </>
       )}
 
@@ -232,6 +249,8 @@ export default function Tablas() {
             ]}
           />
         </>
+      )}
+      </>
       )}
     </div>
   );

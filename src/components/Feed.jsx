@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase } from '../lib/supabase.js';
 import { useDatos } from '../lib/store.jsx';
 import { equiposDesdeAsientos } from '../lib/engine.js';
 import { fechaLinda, horaLinda, MODALIDADES, nombreCorto } from '../lib/util.js';
 import { Equipo, NombreJugador } from './ui.jsx';
+import { recordsBatidos } from '../lib/stats.js';
+import { fmtX } from '../lib/timba.js';
 
 export const EMOJIS = ['👏', '😂', '🔥', '😭', '🧉', '🍷'];
 
@@ -47,7 +49,7 @@ export function frasesMomentos(p, jugadorPorId) {
   return out;
 }
 
-export function TarjetaPartida({ p, reacciones = [], onCambio }) {
+export function TarjetaPartida({ p, reacciones = [], onCambio, extras = [] }) {
   const { jugadorPorId } = useDatos();
   const e = equiposDesdeAsientos(p.asientos);
   const r = p.resumen;
@@ -75,6 +77,11 @@ export function TarjetaPartida({ p, reacciones = [], onCambio }) {
             🏅 MVP asturiano: <NombreJugador id={r.mvp} link={false} />
           </p>
         )}
+        {extras.map((f) => (
+          <p key={f} className="tp-momento tp-record">
+            {f}
+          </p>
+        ))}
         {frasesMomentos(p, jugadorPorId).map((f) => (
           <p key={f} className="tp-momento">
             {f}
@@ -87,7 +94,15 @@ export function TarjetaPartida({ p, reacciones = [], onCambio }) {
 }
 
 export default function Feed({ limite = 25, filtro = () => true }) {
-  const { terminadas } = useDatos();
+  const { terminadas, resultadosApuestas = [], jugadorPorId } = useDatos();
+  // Solo lo excepcional: récords batidos y batacazos (x3 o más)
+  const batidos = useMemo(() => recordsBatidos(terminadas), [terminadas]);
+  const extrasDe = (p) => [
+    ...(batidos[p.id] || []).map((t) => `🚨 ¡Récord! ${t}`),
+    ...resultadosApuestas
+      .filter((a) => a.partida_id === p.id && a.liquidada && a.x >= 3)
+      .map((a) => `🤑 ${nombreCorto(jugadorPorId[a.jugador_id])} apostó ${a.monto} y cobró ${a.cobro} (${fmtX(a.x)})`),
+  ];
   const lista = [...terminadas].filter(filtro).reverse().slice(0, limite);
   const [reacciones, setReacciones] = useState([]);
   const ids = lista.map((p) => p.id).join(',');
@@ -104,7 +119,7 @@ export default function Feed({ limite = 25, filtro = () => true }) {
   return (
     <div className="feed">
       {lista.map((p) => (
-        <TarjetaPartida key={p.id} p={p} reacciones={reacciones.filter((r) => r.partida_id === p.id)} onCambio={cargar} />
+        <TarjetaPartida key={p.id} p={p} reacciones={reacciones.filter((r) => r.partida_id === p.id)} onCambio={cargar} extras={extrasDe(p)} />
       ))}
     </div>
   );

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '../lib/supabase.js';
 import { useDatos } from '../lib/store.jsx';
 import { BuscadorJugadores, Modal, NombreJugador, Tabs } from '../components/ui.jsx';
@@ -7,6 +7,8 @@ import Mesa from '../components/Mesa.jsx';
 import { crucesPica } from '../lib/engine.js';
 import { fechaJornada, nombreCorto } from '../lib/util.js';
 import { uid } from '../lib/torneos.js';
+import { getReglas } from '../lib/reglas.js';
+import { Equipo } from '../components/ui.jsx';
 
 const CANT = { '1v1': 2, '2v2': 4, '3v3': 6 };
 
@@ -18,16 +20,21 @@ export async function jornadaDeHoy() {
 }
 
 export default function NuevaPartida() {
-  const { yo, jugadores, jugadorPorId, torneos, torneoEquipos, torneoPartidos, recargar } = useDatos();
+  const { yo, jugadores, jugadorPorId, torneos, torneoEquipos, torneoPartidos, jornadas, faltaMigracion, recargar } = useDatos();
   const nav = useNavigate();
+  const loc = useLocation();
+  const R = getReglas();
+  const sorteoHoy = jornadas.find((j) => j.fecha === fechaJornada())?.sorteo || null;
   const [params] = useSearchParams();
   const tpId = params.get('tp');
   const tp = tpId ? torneoPartidos.find((x) => x.id === tpId) : null;
   const torneo = tp ? torneos.find((t) => t.id === tp.torneo_id) : null;
 
-  const [modalidad, setModalidad] = useState('2v2');
-  const [objetivo, setObjetivo] = useState(30);
-  const [asientos, setAsientos] = useState(Array(4).fill(null));
+  const inicial = loc.state || {};
+  const [modalidad, setModalidad] = useState(inicial.modalidad || '2v2');
+  const [objetivo, setObjetivo] = useState(R.objetivos.includes(30) ? 30 : R.objetivos[R.objetivos.length - 1]);
+  const [pica, setPica] = useState(R.pica_por_defecto);
+  const [asientos, setAsientos] = useState(inicial.asientos || Array(4).fill(null));
   const [repartidor, setRepartidor] = useState(null);
   const [modoRepartidor, setModoRepartidor] = useState(false);
   const [eligiendo, setEligiendo] = useState(null);
@@ -90,6 +97,8 @@ export default function NuevaPartida() {
         created_by: yo.id,
         jornada_id: jornada?.id || null,
         torneo_partido_id: tp?.id || null,
+        // Versión 2: reglas con las que se juega y pica-pica sí/no (si ya se corrió la migración)
+        ...(faltaMigracion ? {} : { reglas: getReglas(), pica: modalidad === '3v3' ? pica : true }),
       });
       if (error) throw error;
       if (tp) await supabase.from('torneo_partidos').update({ match_id: id }).eq('id', tp.id);
@@ -118,14 +127,39 @@ export default function NuevaPartida() {
             valor={modalidad}
             onCambio={cambiarModalidad}
           />
-          <Tabs
-            opciones={[
-              [15, 'A 15'],
-              [30, 'A 30'],
-            ]}
-            valor={objetivo}
-            onCambio={setObjetivo}
-          />
+          <Tabs opciones={R.objetivos.map((n) => [n, `A ${n}`])} valor={objetivo} onCambio={setObjetivo} />
+          {modalidad === '3v3' && (
+            <label className="switch">
+              <input type="checkbox" checked={pica} onChange={(e) => setPica(e.target.checked)} /> Se juega pica-pica
+            </label>
+          )}
+          <Link to="/sorteo" className="btn btn-bloque">
+            🎲 Sortear parejas de la noche
+          </Link>
+          {sorteoHoy?.mesas?.length > 0 && (
+            <section className="tarjeta">
+              <h3>Parejas de la noche</h3>
+              {sorteoHoy.mesas.map((m, i) => (
+                <div key={i} className="fila-mesa">
+                  <span>
+                    <Equipo ids={m.A} /> <span className="muted">vs</span> <Equipo ids={m.B} />
+                  </span>
+                  <button
+                    className="btn chico"
+                    onClick={() => {
+                      const s2 = [];
+                      for (let k = 0; k < m.A.length; k++) s2.push(m.A[k], m.B[k]);
+                      setModalidad(sorteoHoy.modalidad);
+                      setAsientos(s2);
+                      setRepartidor(null);
+                    }}
+                  >
+                    Sentarlos
+                  </button>
+                </div>
+              ))}
+            </section>
+          )}
         </>
       )}
 

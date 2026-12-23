@@ -8,6 +8,7 @@ import { compartirImagen, fechaLinda, horaLinda, MODALIDADES, nombreCorto } from
 import { Equipo, Escudo, Modal, NombreJugador } from './ui.jsx';
 import { Reacciones, frasesMomentos } from './Feed.jsx';
 import { FestejoMVP, VideoFestejo } from './Festejo.jsx';
+import { ResultadoApuestas } from './Apuestas.jsx';
 
 function Comentarios({ partidaId }) {
   const { yo, esAdmin } = useDatos();
@@ -91,6 +92,17 @@ export default function Resumen({ partida, eventos, estado, onRecargar }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [partida.id]);
 
+  // Si las apuestas no se pagaron al cerrar (por ejemplo, sin internet), se pagan ahora. Paga una sola vez.
+  const { apuestas = [], resultadosApuestas = [] } = useDatos();
+  const hayApuestas = apuestas.some((a) => a.partida_id === partida.id);
+  const pagada = resultadosApuestas.some((a) => a.partida_id === partida.id && a.liquidada);
+  useEffect(() => {
+    if (partida.estado === 'terminada' && hayApuestas && !pagada) {
+      supabase.rpc('liquidar_partida', { p_partida: partida.id }).then(() => recargar());
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [partida.id, partida.estado, hayApuestas, pagada]);
+
   const jugadoresOrden = Object.entries(r.jugadores).sort((a, b) => b[1].impacto - a[1].impacto);
   const manosCerradas = estado.manos.filter((m) => m.cerrada);
 
@@ -117,14 +129,23 @@ export default function Resumen({ partida, eventos, estado, onRecargar }) {
 
   const reabrir = async () => {
     if (!confirm('¿Reabrir la partida para corregirla?')) return;
+    await supabase.rpc('revertir_partida', { p_partida: partida.id }); // se deshacen los pagos; se vuelven a pagar al cerrar
     await supabase.from('partidas').update({ estado: 'en_juego', finished_at: null }).eq('id', partida.id);
     await recargar();
     onRecargar();
   };
 
   const borrar = async () => {
-    if (!confirm('¿Borrar la partida para siempre? Esto no se puede deshacer.')) return;
-    await supabase.from('partidas').delete().eq('id', partida.id);
+    if (!confirm('¿Mandar la partida a la papelera? Se puede recuperar durante 30 días desde Admin.')) return;
+    const { error } = await supabase.from('partidas').update({ borrada_at: new Date().toISOString() }).eq('id', partida.id);
+    if (error) {
+      // Sin la migración v2 no hay papelera: se borra como antes
+      if (!confirm('No hay papelera todavía (falta la migración). ¿Borrar para siempre?')) return;
+      await supabase.from('partidas').delete().eq('id', partida.id);
+    } else {
+      await supabase.rpc('revertir_partida', { p_partida: partida.id });
+      await supabase.rpc('devolver_partida', { p_partida: partida.id });
+    }
     await recargar();
     nav('/');
   };
@@ -184,6 +205,8 @@ export default function Resumen({ partida, eventos, estado, onRecargar }) {
       </div>
 
       <Reacciones partidaId={partida.id} reacciones={reacciones} onCambio={cargarReacciones} />
+
+      <ResultadoApuestas partida={partida} ganador={r.ganador} />
 
       <section>
         <h3>Puntos aportados</h3>
@@ -283,7 +306,7 @@ export default function Resumen({ partida, eventos, estado, onRecargar }) {
               Reabrir para corregir
             </button>
             <button className="btn btn-peligro" onClick={borrar}>
-              Borrar partida
+              Mandar a la papelera
             </button>
           </div>
         </section>

@@ -1,5 +1,6 @@
 import { useDatos } from '../lib/store.jsx';
 import { titulos } from '../lib/stats.js';
+import { timberoYFundido } from '../lib/timba.js';
 import { Equipo, NombreJugador } from '../components/ui.jsx';
 
 function Titulo({ icono, nombre, desc, children }) {
@@ -72,6 +73,37 @@ export default function Titulos() {
           </>
         )}
       </Titulo>
+    </div>
+  );
+}
+
+// Tira compacta con los títulos de este momento (va arriba de las tablas).
+export function TitulosDelMomento() {
+  const { terminadas, movimientos = [] } = useDatos();
+  const t = titulos(terminadas);
+  const anio = new Date().getFullYear();
+  const { timbero, fundido } = timberoYFundido(movimientos, (m) => new Date(m.created_at).getFullYear() === anio);
+  const items = [
+    ['⭐', 'Jugador del mes', t.jugadorDelMes && [t.jugadorDelMes.id]],
+    ['🎰', 'El Timbero', timbero && [timbero.id]],
+    ['💸', 'El Fundido', fundido && [fundido.id]],
+    ['🪦', 'Pareja maldita', t.parejaMaldita && t.parejaMaldita.ids],
+    ['⚔️', 'El bendecido', t.bendecido && [t.bendecido.id]],
+    ['💥', 'Asesino de la falta', t.asesinoFalta && [t.asesinoFalta.id]],
+    ['🛡️', 'Matador de anchos', t.matadorAnchos && [t.matadorAnchos.id]],
+    ['🏅', 'Máquina de MVPs', t.maquinaMvp && [t.maquinaMvp.id]],
+    ['🗑️', 'Tira el ancho', t.tiraAncho && [t.tiraAncho.id]],
+  ].filter((x) => x[2]);
+  if (!items.length) return null;
+  return (
+    <div className="titulos-tira">
+      {items.map(([ic, nombre, ids]) => (
+        <div key={nombre} className="titulo-chip">
+          <span className="tc-icono">{ic}</span>
+          <small>{nombre}</small>
+          <Equipo ids={ids} />
+        </div>
+      ))}
     </div>
   );
 }
